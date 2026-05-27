@@ -1,0 +1,131 @@
+{{- $cwsCount := 0 }}
+{{- $dbmCount := 0 }}
+{{- $rcmCount := 0 }}
+{{- $srvCount := 0 }}
+{{- $vmName := "" }}
+{{- range $idx, $vm := .Values.virtualMachines }}
+---
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  labels:
+    appId: {{ $.Values.appId | quote }}
+  name: {{ $vm.name }}
+  namespace: {{ $.Values.namespace }}
+spec:
+  dataVolumeTemplates:
+  - apiVersion: cdi.kubevirt.io/v1beta1
+    kind: DataVolume
+    metadata:
+      name: {{ $vm.name }}-rootdisk
+    spec:
+      preallocation: false
+      sourceRef:
+        kind: DataSource
+        name: {{ $vm.rootDisk.sourceName }}
+        namespace: openshift-virtualization-os-images
+      storage:
+        resources:
+          requests:
+            storage: {{ $vm.rootDisk.size | default "50Gi" }}
+        storageClassName: crc-csi-hostpath-provisioner
+  {{- if eq (hasKey $vm "storage") true }}
+  {{- range $storage := $vm.storage }}
+  - metadata:
+      name: {{ $vm.name }}-{{ $storage.name }}
+    spec:
+      preallocation: false
+      source:
+        blank: {}
+      storage:
+        resources:
+          requests:
+            storage: {{ $storage.size | default "40Gi" }}
+        storageClassName: crc-csi-hostpath-provisioner
+  {{- end }}
+  {{- end }}
+  runStrategy: {{ $vm.runStrategy | default "RerunOnFailure" }}
+  template:
+    metadata:
+      annotations:
+        vm.kubevirt.io/os: fedora
+        vm.kubevirt.io/workload: server
+      labels:
+        kubevirt.io/domain: {{ $vm.name }}
+        network.kubevirt.io/headlessService: headless
+    spec:
+      architecture: amd64
+      domain:
+        cpu:
+          cores: 1
+          sockets: {{ $vm.cpu | default 4 }}
+          threads: 1
+        devices:
+          disks:
+          - bootOrder: 1
+            disk:
+              bus: virtio
+            name: rootdisk
+          - bootOrder: 2
+            disk:
+              bus: virtio
+            name: cloudinitdisk
+          {{- if eq (hasKey $vm "storage") true }}
+          {{- range $storage := $vm.storage }}
+          - disk:
+              bus: virtio
+            name: {{ $vm.name }}-{{ $storage.name }}
+          {{- end }}
+          {{- end }}
+          interfaces:
+          {{- range $interface := $vm.interfaces }}
+            - name: {{ $interface.name }}
+              model: virtio
+              {{- if eq $interface.type "pod" }}
+              masquerade: {}
+              {{- else }}
+              bridge: {}
+              {{- end }}
+          {{- end }}
+        memory:
+          guest: {{ $vm.memory | default "4Gi" }}
+        resources: {}
+      networks:
+      {{- range $interface := $vm.interfaces }}
+        - name: {{ $interface.name }}
+        {{- if eq $interface.type "pod" }}
+          pod: {}
+        {{- else if eq $interface.type "multus" }}
+          multus:
+            networkName: {{ $interface.networkName }}
+        {{- end }}
+      {{- end }}
+      terminationGracePeriodSeconds: 180
+      volumes:
+      - cloudInitNoCloud:
+          userData: |
+            #cloud-config
+            user: cloud-user
+            password: redhat
+            chpasswd: { expire: False }
+          networkData: |
+            version: 2
+            ethernets:
+            {{- range $interface := $vm.interfaces }} 
+              {{ $interface.interfaceName }}:
+                addresses: 
+                  {{ toYaml $interface.addresses }}
+                gateway4: {{ $interface.gateway4 }}
+            {{- end }}
+        name: cloudinitdisk
+      - dataVolume:
+          name: {{ $vm.name }}-rootdisk
+        name: rootdisk
+      {{- if eq (hasKey $vm "storage") true }}
+      {{- range $storage := $vm.storage }}
+      - dataVolume:
+          name: {{ $vm.name }}-{{ $storage.name }}
+        name: {{ $vm.name }}-{{ $storage.name }}
+      {{- end }}
+      {{- end }}
+{{- end -}}

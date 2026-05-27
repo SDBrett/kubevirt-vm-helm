@@ -1,0 +1,23 @@
+appId: test123
+namespace: vm-test
+virtualMachines:
+  - name: test-vm1
+    interfaces:
+      - name: default
+        type: pod
+        interfaceName: enp1s0
+        addresses:
+          - "10.10.1.10/24"
+        gateway4: "10.10.1.1"
+      - name: nic0
+        type: multus
+        networkName: cudn-localnet
+        interfaceName: enp2s0
+        addresses:
+          - "10.10.2.11/24"
+        gateway4: "10.10.2.1"
+    rootDisk:
+      size: 60Gi
+      sourceName: fedora
+    memory: 1Gi
+    cpu: 1
