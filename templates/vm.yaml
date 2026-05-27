@@ -1,8 +1,3 @@
-{{- $cwsCount := 0 }}
-{{- $dbmCount := 0 }}
-{{- $rcmCount := 0 }}
-{{- $srvCount := 0 }}
-{{- $vmName := "" }}
 {{- range $idx, $vm := .Values.virtualMachines }}
 ---
 apiVersion: kubevirt.io/v1
